@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Wolf Run — Endless Runner</title>
+<style>
+  *{box-sizing:border-box} html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101b20;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#fff}
+  body{display:grid;place-items:center}
+  #wrap{position:relative;width:min(100vw,520px);height:min(100vh,900px);aspect-ratio:9/16;background:#162b25;overflow:hidden;box-shadow:0 20px 80px #0009}
+  canvas{display:block;width:100%;height:100%;touch-action:none}
+  .hud{position:absolute;inset:14px 14px auto;display:flex;justify-content:space-between;gap:10px;pointer-events:none;text-shadow:0 2px 5px #000}
+  .pill{background:#07130fc9;border:1px solid #ffffff25;border-radius:14px;padding:8px 12px;font-weight:800;font-size:14px;letter-spacing:.4px}
+  #overlay{position:absolute;inset:0;display:grid;place-items:center;background:linear-gradient(#07130f99,#07130fbb);padding:24px;text-align:center}
+  .panel{width:min(100%,360px);background:#10231feF;border:1px solid #ffffff30;border-radius:24px;padding:26px 22px;box-shadow:0 16px 50px #0008}
+  h1{font-size:clamp(34px,9vw,48px);line-height:1;margin:0 0 8px;letter-spacing:-1.8px}
+  .sub{color:#c7ddd1;margin:0 0 18px;line-height:1.5}
+  button{border:0;border-radius:14px;background:#f4c542;color:#1d2415;font-weight:900;font-size:17px;padding:14px 25px;cursor:pointer;box-shadow:0 5px 0 #b1841b}
+  button:active{transform:translateY(3px);box-shadow:0 2px 0 #b1841b}
+  .hint{font-size:12px;color:#b6c9bd;margin-top:18px;line-height:1.6}
+  .hidden{display:none!important}
+  #mobile{position:absolute;bottom:18px;left:0;right:0;display:flex;justify-content:center;gap:12px;pointer-events:none}
+  .tap{pointer-events:auto;background:#07130f9c;border:1px solid #ffffff50;color:white;border-radius:50%;width:54px;height:54px;font-size:20px;font-weight:900;box-shadow:none;padding:0}
+  @media (min-width:700px){#mobile{display:none}}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="450" height="800" aria-label="Wolf Run endless runner game"></canvas>
+  <div class="hud">
+    <div class="pill">DISTANCE <span id="score">0</span> m</div>
+    <div class="pill">🪙 <span id="coins">0</span></div>
+  </div>
+  <div id="overlay">
+    <div class="panel">
+      <div style="font-size:54px;margin-bottom:8px">🏃‍♂️🐺</div>
+      <h1 id="headline">WOLF RUN</h1>
+      <p class="sub" id="message">Run, dodge and survive! The wolf is right behind you.</p>
+      <button id="start">START RUN</button>
+      <div class="hint">← → / A D to change lanes<br>↑ / W / Space to jump · ↓ / S to slide<br>On mobile: swipe or use the buttons</div>
+    </div>
+  </div>
+  <div id="mobile">
+    <button class="tap" data-action="left">◀</button>
+    <button class="tap" data-action="jump">⬆</button>
+    <button class="tap" data-action="slide">⬇</button>
+    <button class="tap" data-action="right">▶</button>
+  </div>
+</div>
+<script>
+(() => {
+  const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+  const W=450,H=800, scoreEl=document.getElementById('score'),coinsEl=document.getElementById('coins');
+  const overlay=document.getElementById('overlay'),startBtn=document.getElementById('start');
+  let running=false,score=0,coins=0,speed=6,spawn=0,objects=[],lane=1,playerY=0,jumpV=0,slide=0,wolfPulse=0,last=0,roadOffset=0;
+  const laneX=[145,225,305];
+  const rand=(a,b)=>Math.random()*(b-a)+a;
+  function reset(){score=0;coins=0;speed=6;spawn=0;objects=[];lane=1;playerY=0;jumpV=0;slide=0;wolfPulse=0;roadOffset=0;scoreEl.textContent=0;coinsEl.textContent=0;}
+  function start(){reset();running=true;overlay.classList.add('hidden');last=performance.now();requestAnimationFrame(loop);}
+  function end(){running=false;document.getElementById('headline').textContent='CAUGHT!';document.getElementById('message').innerHTML=`You ran <b>${Math.floor(score)} m</b> and collected <b>${coins} coins</b>.<br>Can you beat your run?`;startBtn.textContent='RUN AGAIN';overlay.classList.remove('hidden');}
+  function move(d){if(!running)return;if(d==='left')lane=Math.max(0,lane-1);if(d==='right')lane=Math.min(2,lane+1);if(d==='jump'&&playerY===0&&slide<=0)jumpV=15;if(d==='slide'&&playerY===0)slide=34;}
+  document.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown',' ','a','d','w','s','A','D','W','S'].includes(e.key))e.preventDefault();if(e.key==='ArrowLeft'||e.key.toLowerCase()==='a')move('left');if(e.key==='ArrowRight'||e.key.toLowerCase()==='d')move('right');if(e.key==='ArrowUp'||e.key===' '||e.key.toLowerCase()==='w')move('jump');if(e.key==='ArrowDown'||e.key.toLowerCase()==='s')move('slide');});
+  document.querySelectorAll('[data-action]').forEach(b=>b.addEventListener('click',()=>move(b.dataset.action)));
+  let sx=0,sy=0;canvas.addEventListener('touchstart',e=>{sx=e.changedTouches[0].clientX;sy=e.changedTouches[0].clientY;},{passive:true});
+  canvas.addEventListener('touchend',e=>{let dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;if(Math.max(Math.abs(dx),Math.abs(dy))<25)return;if(Math.abs(dx)>Math.abs(dy))move(dx>0?'right':'left');else move(dy<0?'jump':'slide');},{passive:true});
+  startBtn.addEventListener('click',start);
+  function spawnObject(){let l=Math.floor(rand(0,3)),r=Math.random();if(r<.28){objects.push({type:'coin',lane:l,z:0});return;}objects.push({type:r<.58?'rock':r<.79?'log':'gate',lane:l,z:0});}
+  function rounded(x,y,w,h,r,color){ctx.fillStyle=color;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill();}
+  function drawBackground(){
+    let g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#8ac6a0');g.addColorStop(.5,'#4d916b');g.addColorStop(1,'#1d4939');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+    // distant forest
+    for(let i=0;i<12;i++){let x=i*43-10;ctx.fillStyle=i%2?'#285b45':'#1e503e';ctx.beginPath();ctx.moveTo(x,270);ctx.lineTo(x+22,120+(i%3)*22);ctx.lineTo(x+48,270);ctx.fill();}
+    // road perspective
+    ctx.fillStyle='#4b514b';ctx.beginPath();ctx.moveTo(160,250);ctx.lineTo(290,250);ctx.lineTo(430,800);ctx.lineTo(20,800);ctx.fill();
+    ctx.strokeStyle='#d9d4ad';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(160,250);ctx.lineTo(20,800);ctx.moveTo(290,250);ctx.lineTo(430,800);ctx.stroke();
+    // lane markings move toward player
+    ctx.strokeStyle='#d4d0a5';ctx.lineWidth=3;for(let i=0;i<2;i++){let x=160+(i+1)*43;for(let y=-80+(roadOffset%115);y<800;y+=115){let t=(y+80)/880;let yy=250+t*550;let xx=225+(x-225)*(yy-250)/550;let len=12+t*25;ctx.beginPath();ctx.moveTo(xx,yy);ctx.lineTo(xx,yy+len);ctx.stroke();}}
+    roadOffset+=speed*.8;
+    // roadside shrubs
+    for(let i=0;i<9;i++){let y=((i*115+roadOffset*1.7)%900)-60;let scale=(y+100)/800;ctx.fillStyle='#164632';ctx.beginPath();ctx.arc(28+Math.sin(i)*8,y,8+scale*13,0,Math.PI*2);ctx.arc(420+Math.cos(i)*8,y+12,9+scale*12,0,Math.PI*2);ctx.fill();}
+  }
+  function drawHuman(x,y,sliding=false){
+    ctx.save();ctx.translate(x,y);
+    if(sliding){ctx.rotate(-.15);rounded(-27,-20,54,25,12,'#e0a23a');ctx.fillStyle='#f0c49a';ctx.beginPath();ctx.arc(28,-14,13,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#243c56';ctx.lineWidth=8;ctx.beginPath();ctx.moveTo(-15,-3);ctx.lineTo(-35,7);ctx.moveTo(4,-2);ctx.lineTo(27,8);ctx.stroke();}
+    else{
+      // legs
+      ctx.strokeStyle='#263b55';ctx.lineWidth=10;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(-8,-20);ctx.lineTo(-15,0);ctx.moveTo(8,-20);ctx.lineTo(15,0);ctx.stroke();
+      rounded(-19,-57,38,42,10,'#e0a23a');
+      ctx.fillStyle='#f0c49a';ctx.beginPath();ctx.arc(0,-72,15,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle='#3b2a20';ctx.beginPath();ctx.arc(-1,-78,16,Math.PI,Math.PI*2);ctx.fill();
+      ctx.strokeStyle='#e0a23a';ctx.lineWidth=8;ctx.beginPath();ctx.moveTo(-15,-48);ctx.lineTo(-27,-28);ctx.moveTo(15,-48);ctx.lineTo(27,-36);ctx.stroke();
+    }
+    ctx.restore();
+  }
+  function drawWolf(x,y){
+    ctx.save();ctx.translate(x,y);
+    // tail
+    ctx.strokeStyle='#6e7477';ctx.lineWidth=10;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(-24,-30);ctx.quadraticCurveTo(-48,-54,-55,-36);ctx.stroke();
+    // body and head
+    rounded(-34,-48,65,38,17,'#777f83');ctx.fillStyle='#8d9698';ctx.beginPath();ctx.arc(27,-53,22,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#626b70';ctx.beginPath();ctx.moveTo(14,-68);ctx.lineTo(12,-91);ctx.lineTo(30,-74);ctx.fill();ctx.beginPath();ctx.moveTo(34,-70);ctx.lineTo(48,-88);ctx.lineTo(49,-61);ctx.fill();
+    ctx.fillStyle='#e5d6bd';ctx.beginPath();ctx.ellipse(44,-45,13,8,0,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#f5d34d';ctx.beginPath();ctx.arc(33,-56,4,0,Math.PI*2);ctx.fill();ctx.fillStyle='#17211c';ctx.beginPath();ctx.arc(34,-56,2,0,Math.PI*2);ctx.fill();
+    ctx.strokeStyle='#50585d';ctx.lineWidth=9;ctx.beginPath();ctx.moveTo(-19,-17);ctx.lineTo(-25,0);ctx.moveTo(17,-17);ctx.lineTo(22,0);ctx.stroke();
+    ctx.restore();
+  }
+  function drawObject(o){let p=o.z/1000,y=270+p*490,x=225+(laneX[o.lane]-225)*(0.2+p*.8),s=.35+p*.9;
+    ctx.save();ctx.translate(x,y);ctx.scale(s,s);
+    if(o.type==='coin'){ctx.fillStyle='#ffd84d';ctx.strokeStyle='#a96b13';ctx.lineWidth=4;ctx.beginPath();ctx.arc(0,-18,13,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.fillStyle='#fff1a6';ctx.font='bold 16px sans-serif';ctx.textAlign='center';ctx.fillText('$',0,-12);}
+    if(o.type==='rock'){rounded(-25,-34,50,34,10,'#786c5d');rounded(-17,-45,34,22,8,'#958675');}
+    if(o.type==='log'){rounded(-34,-28,68,25,10,'#8b512c');ctx.strokeStyle='#d39a5e';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(-24,-24);ctx.lineTo(-24,-8);ctx.moveTo(24,-24);ctx.lineTo(24,-8);ctx.stroke();}
+    if(o.type==='gate'){rounded(-35,-78,70,12,5,'#b94d39');rounded(-32,-78,9,80,4,'#8b3a2b');rounded(23,-78,9,80,4,'#8b3a2b');}
+    ctx.restore();return {x,y,s};
+  }
+  function loop(now){if(!running)return;let dt=Math.min((now-last)/16.67,2);last=now;score+=.12*speed*dt;speed=Math.min(11,6+score/250);scoreEl.textContent=Math.floor(score);coinsEl.textContent=coins;
+    if(jumpV!==0||playerY>0){playerY+=jumpV*dt;jumpV-=.75*dt;if(playerY<0){playerY=0;jumpV=0;}}
+    if(slide>0)slide-=dt;
+    spawn-=dt;if(spawn<=0){spawnObject();spawn=rand(42,68)-speed*1.5;}
+    objects.forEach(o=>o.z+=speed*dt*1.35);
+    let px=laneX[lane],py=675-playerY;
+    for(let i=objects.length-1;i>=0;i--){let o=objects[i];if(o.z>800){objects.splice(i,1);continue;}if(o.z>650&&o.z<770&&o.lane===lane){if(o.type==='coin'){coins++;objects.splice(i,1);}else{let safe=(o.type==='rock'&&playerY>45)||(o.type==='gate'&&slide>5);if(!safe){end();return;}objects.splice(i,1);}}}
+    drawBackground();
+    // wolf follows close behind and gets more visible as danger rises
+    wolfPulse+=.12*dt;let wx=225+Math.sin(wolfPulse)*4;drawWolf(wx,770);
+    objects.forEach(drawObject);
+    let runBob=Math.sin(now/75)*3;drawHuman(px,py+runBob,slide>0);
+    // dust
+    ctx.fillStyle='#d5c9a0aa';for(let i=0;i<3;i++){ctx.beginPath();ctx.arc(px+rand(-15,15),690+rand(0,15),rand(2,5),0,Math.PI*2);ctx.fill();}
+    requestAnimationFrame(loop);
+  }
+  // initial scene
+  drawBackground();drawWolf(225,770);drawHuman(225,675);
+})();
+</script>
+</body>
+</html>
